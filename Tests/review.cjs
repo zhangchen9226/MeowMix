@@ -53,14 +53,14 @@ press('Escape');tap(185,455);screen('checkNew');press(' ');screen('checkNew');ta
 tap(185,455);press('Enter');screen('play');assert.equal(saved.run.swaps,3)
 press('Escape');tap(185,390);press(' ');screen('checkDaily');press('Escape');screen('menu')
 tap(185,390);press('Enter');assert.ok(saved.run.day)
-const flush=M.fresh(8)
+const flush=M.fresh(10)
 while(flush.stage<5){
  while(flush.phase==='play'){flush.selected=M.best(flush);M.act(flush,'play')}
  assert.ok(M.recruit(flush,flush.offers[0]))
 }
-flush.selected=[29,27,26,24,23]
+flush.selected=[6,4,3,2,0]
 const score=M.evaluate(flush)
-assert.equal(score.id,5);assert.equal(score.boom,false);assert.equal(score.value,2620)
+assert.equal(score.id,5);assert.equal(score.boom,false);assert.equal(score.value,1164)
 start({run:flush});press('Enter','Enter')
 assert.equal(saved.run.phase,'play');assert.equal(sounds.at(-1),'combo')
 wait(1621);assert.match(logs.at(-1),/喵牌 play /)
@@ -95,7 +95,7 @@ for(const version of [1,2]){
  const m=M.evaluate(g,[9,19,35])
  assert.equal(m.boom,version===2)
  assert.equal(m.factor,version===2?3:1)
- assert.equal(m.chips,version===2?12+26+24+40:12+26+18)
+ assert.equal(m.chips,version===2?12+20+24+40:12+20+18)
  assert.equal(m.mult,version===2?2+3+5+2:2+4+6+2)
  assert.equal(M.rules(g).SHOWS[5][1],version===1?6150:8800)
  assert.equal(M.evaluate(g,[9,19,35,34]).boom,false)

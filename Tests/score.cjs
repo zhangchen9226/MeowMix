@@ -8,14 +8,17 @@ function check(g,cards){
  assert.ok(M.act(live,'play'))
  const stamp=JSON.stringify(live),f=show(g,live),m=live.last
  assert.deepEqual(f.cards,g.hand.filter(x=>cards.includes(x)))
+ const scoredCards=f.cards.filter(c=>m.scored.includes(c))
  const steps=f.beats.filter(b=>b.kind==='card')
  let base=m.base
  for(const [i,b] of steps.entries()){
-  base+=M.rank(f.cards[i])
+  assert.equal(f.cards[b.index],scoredCards[i])
+  base+=M.rank(f.cards[b.index])
   assert.equal(b.pts,base)
   assert.equal(b.power,m.normal)
  }
- assert.equal(steps.length,cards.length)
+ assert.equal(steps.length,scoredCards.length)
+ assert.equal(base,m.base+m.sum)
  assert.equal(f.beats.filter(b=>b.kind==='bonus').length,m.details.length)
  assert.equal(f.beats.filter(b=>b.kind==='resonance').length,Number(m.boom))
  const last=f.beats.at(-1)
@@ -35,11 +38,24 @@ for(const version of [1,2]){
  const v=M.fresh(44,true,'',version)
  v.stage=5;v.mask=8;v.team=[1,2,6,7,9]
  const f=check(v,[8,18,27,5,14])
- assert.equal(f.m.details.length,version===2?6:5)
- if(version===2)assert.equal(f.m.value,4830)
+ assert.equal(f.cards.length,5)
+ assert.equal(f.beats.filter(b=>b.kind==='card').length,2)
+ assert.equal(f.m.details.length,version===2?5:4)
+ if(version===2)assert.equal(f.m.value,2928)
+ v.team=[0,1,6,7,9]
+ const six=check(v,[8,18,27,5,14])
+ assert.equal(six.m.details.length,version===2?6:5)
  v.stage=3;v.team=[2,4,6];v.last={id:1}
  const lower=check(v,[8,18]);assert.equal(lower.beats.at(-2).sound,'down')
  for(let n=1;n<=5;n++)check(v,v.hand.slice(0,n))
+ // Non-leading scoring cards (higher kicker before pair, and highest single card at middle index).
+ const mixed=M.fresh(44,true,'',version)
+ mixed.hand=[9,17,27,32,5,14,22,0]
+ const pairMid=check(mixed,[9,17,27,32])
+ assert.deepEqual(pairMid.beats.filter(b=>b.kind==='card').map(b=>[b.index,b.pts]),[[1,20],[2,28]])
+ mixed.hand=[5,17,0,9,27,32,14,22]
+ const singleMid=check(mixed,[5,17,0])
+ assert.deepEqual(singleMid.beats.filter(b=>b.kind==='card').map(b=>[b.index,b.pts]),[[1,13]])
 }
 let now=5000,tick,saved,run,clicks,tones
 Date.now=()=>now
@@ -78,4 +94,8 @@ assert.equal(clicks.length,1)
 wait(120);run.keydown('x');assert.equal(clicks.length,2)
 const solo=M.fresh(4,true),normal=check(solo,[8])
 start({},solo);assert.deepEqual(watch(normal),normal.beats.map(b=>b.time))
+const kicked=M.fresh(4,true),kickedShow=check(kicked,[8,18,27,5])
+assert.equal(kickedShow.cards.length,4);assert.equal(kickedShow.beats.filter(b=>b.kind==='card').length,2)
+start({},kicked);assert.deepEqual(watch(kickedShow),kickedShow.beats.map(b=>b.time))
+assert.equal(saved.run.score,60)
 console.log('Card order, totals, six bonuses, penalties, feedback timing, skip, hide, swipe limiting and independent switches passed.')

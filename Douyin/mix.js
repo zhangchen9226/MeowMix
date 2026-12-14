@@ -124,22 +124,33 @@ function restore(data){
 }
 function evaluate(g,cards=g.selected){
  if(!cards.length)return null
- const ranks=new Array(11).fill(0),counts=[0,0,0,0],n=cards.length
- let sum=0,small=0,min=11,max=0,mask=g.mask
+ const ranks=new Array(11).fill(0),played=[0,0,0,0],n=cards.length
+ let min=11,max=0,mask=g.mask
  for(const c of cards){
   const r=rank(c),s=suit(c)
   min=Math.min(r,min);max=Math.max(r,max)
-  mask|=1<<s;counts[s]++;ranks[r]++;sum+=r
-  if(r<=5)small++
+  mask|=1<<s;played[s]++;ranks[r]++
  }
  const pairs=ranks.filter(v=>v===2).length,three=ranks.includes(3),four=ranks.includes(4)
- const flush=counts.includes(5),straight=n===5&&max-min===4&&!(pairs||three||four)
+ const flush=played.includes(5),straight=n===5&&max-min===4&&!(pairs||three||four)
  const id=straight&&flush?8:four?7:three&&pairs?6:flush?5:straight?4:three?3:pairs===2?2:pairs?1:0
+ const scored=id===0?cards.filter(c=>rank(c)===max)
+  :id===1||id===2?cards.filter(c=>ranks[rank(c)]===2)
+  :id===3?cards.filter(c=>ranks[rank(c)]===3)
+  :id===7?cards.filter(c=>ranks[rank(c)]===4)
+  :cards.slice()
+ const counts=[0,0,0,0]
+ let sum=0,small=0
+ for(const c of scored){
+  const r=rank(c),s=suit(c)
+  counts[s]++;sum+=r
+  if(r<=5)small++
+ }
  const {TYPES,CATS}=rules(g)
  const assisted=g.version===2&&n<=3&&g.team.includes(8)&&pop(mask)===3
  const [name,base,normal]=TYPES[id],boom=mask===15||assisted
  // Only reward a stored suit that was necessary for a full four-suit hit.
- const relay=g.version===2&&g.stage>0&&mask===15&&counts.includes(0)
+ const relay=g.version===2&&g.stage>0&&mask===15&&played.includes(0)
  const lens={counts,n,small,boom,same:!!(pairs||three||four),swaps:g.swaps}
  const details=[]
  let chips=base+sum,mult=normal
@@ -153,7 +164,7 @@ function evaluate(g,cards=g.selected){
  for(const i of g.team)add(CATS[i][0],...CATS[i][2](lens))
  if(g.stage===3&&g.last&&id===g.last.id)add('重复牌型',0,-Math.min(mult-1,2))
  const factor=boom?(g.stage===5?3:2):1
- return {name,id,mask,boom,assisted,relay,sum,base,normal,details,chips,mult,factor,value:chips*mult*factor}
+ return {name,id,scored,mask,boom,assisted,relay,sum,base,normal,details,chips,mult,factor,value:chips*mult*factor}
 }
 // All subsets of up to five of the eight cards. Prefer spending fewer cards on ties.
 const patterns=sequence(255).map(i=>sequence(8).filter(k=>(i+1)&(1<<k))).filter(p=>p.length<=5)

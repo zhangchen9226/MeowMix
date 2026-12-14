@@ -5,15 +5,18 @@ const M=require('./mix.js')
 function scoreShow(before,g,at=0){
  const cards=before.hand.filter(c=>before.selected.includes(c))
  const big=M.bigShow(g),m=g.last,beats=[]
- let time=0,pts=m.base,power=m.normal
+ const scored=m.scored||cards
+ let time=0,pts=m.base,power=m.normal,step=0
  function cue(kind,sound,length,index=-1){
   beats.push({kind,sound,time,index,pts,power})
   time+=length
  }
  cue('base',big?'combo':'play',650)
  cards.forEach((card,i)=>{
+  if(!scored.includes(card))return
   pts+=M.rank(card)
-  cue('card','note'+(i+1),400-i*20,i)
+  cue('card','note'+(step+1),400-step*20,i)
+  step++
  })
  m.details.forEach(([,a,b],i)=>{
   pts+=a;power+=b

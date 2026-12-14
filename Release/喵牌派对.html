@@ -167,22 +167,33 @@ function restore(data){
 }
 function evaluate(g,cards=g.selected){
  if(!cards.length)return null
- const ranks=new Array(11).fill(0),counts=[0,0,0,0],n=cards.length
- let sum=0,small=0,min=11,max=0,mask=g.mask
+ const ranks=new Array(11).fill(0),played=[0,0,0,0],n=cards.length
+ let min=11,max=0,mask=g.mask
  for(const c of cards){
   const r=rank(c),s=suit(c)
   min=Math.min(r,min);max=Math.max(r,max)
-  mask|=1<<s;counts[s]++;ranks[r]++;sum+=r
-  if(r<=5)small++
+  mask|=1<<s;played[s]++;ranks[r]++
  }
  const pairs=ranks.filter(v=>v===2).length,three=ranks.includes(3),four=ranks.includes(4)
- const flush=counts.includes(5),straight=n===5&&max-min===4&&!(pairs||three||four)
+ const flush=played.includes(5),straight=n===5&&max-min===4&&!(pairs||three||four)
  const id=straight&&flush?8:four?7:three&&pairs?6:flush?5:straight?4:three?3:pairs===2?2:pairs?1:0
+ const scored=id===0?cards.filter(c=>rank(c)===max)
+  :id===1||id===2?cards.filter(c=>ranks[rank(c)]===2)
+  :id===3?cards.filter(c=>ranks[rank(c)]===3)
+  :id===7?cards.filter(c=>ranks[rank(c)]===4)
+  :cards.slice()
+ const counts=[0,0,0,0]
+ let sum=0,small=0
+ for(const c of scored){
+  const r=rank(c),s=suit(c)
+  counts[s]++;sum+=r
+  if(r<=5)small++
+ }
  const {TYPES,CATS}=rules(g)
  const assisted=g.version===2&&n<=3&&g.team.includes(8)&&pop(mask)===3
  const [name,base,normal]=TYPES[id],boom=mask===15||assisted
  // Only reward a stored suit that was necessary for a full four-suit hit.
- const relay=g.version===2&&g.stage>0&&mask===15&&counts.includes(0)
+ const relay=g.version===2&&g.stage>0&&mask===15&&played.includes(0)
  const lens={counts,n,small,boom,same:!!(pairs||three||four),swaps:g.swaps}
  const details=[]
  let chips=base+sum,mult=normal
@@ -196,7 +207,7 @@ function evaluate(g,cards=g.selected){
  for(const i of g.team)add(CATS[i][0],...CATS[i][2](lens))
  if(g.stage===3&&g.last&&id===g.last.id)add('重复牌型',0,-Math.min(mult-1,2))
  const factor=boom?(g.stage===5?3:2):1
- return {name,id,mask,boom,assisted,relay,sum,base,normal,details,chips,mult,factor,value:chips*mult*factor}
+ return {name,id,scored,mask,boom,assisted,relay,sum,base,normal,details,chips,mult,factor,value:chips*mult*factor}
 }
 // All subsets of up to five of the eight cards. Prefer spending fewer cards on ties.
 const patterns=sequence(255).map(i=>sequence(8).filter(k=>(i+1)&(1<<k))).filter(p=>p.length<=5)
@@ -294,15 +305,18 @@ const M=require('./mix.js')
 function scoreShow(before,g,at=0){
  const cards=before.hand.filter(c=>before.selected.includes(c))
  const big=M.bigShow(g),m=g.last,beats=[]
- let time=0,pts=m.base,power=m.normal
+ const scored=m.scored||cards
+ let time=0,pts=m.base,power=m.normal,step=0
  function cue(kind,sound,length,index=-1){
   beats.push({kind,sound,time,index,pts,power})
   time+=length
  }
  cue('base',big?'combo':'play',650)
  cards.forEach((card,i)=>{
+  if(!scored.includes(card))return
   pts+=M.rank(card)
-  cue('card','note'+(i+1),400-i*20,i)
+  cue('card','note'+(step+1),400-step*20,i)
+  step++
  })
  m.details.forEach(([,a,b],i)=>{
   pts+=a;power+=b
@@ -869,9 +883,9 @@ module.exports=function painter(ctx,art){
  function help(){
   const y=panel('玩法和牌型',631)
   txt('每场用有限的出牌次数，凑够目标热度。',40,y+71,14,white,'left',600,310)
-  txt('每次选 1–5 张，所有牌的数字都计入点数。',40,y+94,14,white,'left',600,310)
+  txt('每次选 1–5 张，仅命中牌型的牌计入点数。',40,y+94,14,white,'left',600,310)
   box(37,y+116,316,43,10,'#181537')
-  txt('（牌型底分 + 数字之和） × 倍率 = 热度',195,y+137,15,yellow,'center',800,294)
+  txt('（牌型底分 + 命中牌点数） × 倍率 = 热度',195,y+137,15,yellow,'center',800,294)
   txt('牌型',43,y+185,13,lilac,'left');txt('底分 × 倍率',153,y+185,13,lilac)
   txt('怎样凑牌',216,y+185,13,lilac,'left')
   for(let i=0;i<9;i++){
@@ -1047,7 +1061,7 @@ module.exports=function painter(ctx,art){
    txt(value,346,y+83+36*i,16,f,'right')
   }
   row(0,m.name+'底分',m.base+' 点  ×  '+m.normal+' 倍率',sky)
-  row(1,'所选数字之和','+'+m.sum+' 点',yellow)
+  row(1,'命中牌点数','+'+m.sum+' 点',yellow)
   m.details.forEach(([who,a,b],i)=>row(i+2,who,a?'+'+a+' 点':(b>0?'+':'')+b+' 倍率',b?pink:yellow))
   const yy=y+151+36*m.details.length
   pen([43,yy,348,yy],'#604f8c',1)
@@ -1125,9 +1139,10 @@ module.exports=function painter(ctx,art){
   const p=ease(ratio),dx=n===5?75:n===4?88:103
   const flight=ratio===1?0:Math.sin(ratio*pi)
   const x=startX+(195+u*dx-startX)*p
-  const dt=t-fx.beats[index+1].time
+  const beat=fx.beats.find(b=>b.kind==='card'&&b.index===index)
+  const dt=beat?t-beat.time:-1
   const wave=t-fx.drop-index*43
-  const lift=dt>=0&&dt<303?Math.sin(pi*dt/303):wave>0&&wave<266?.55*Math.sin(pi*wave/266):0
+  const lift=dt>=0&&dt<303?Math.sin(pi*dt/303):beat&&wave>0&&wave<266?.55*Math.sin(pi*wave/266):0
   const y=startY+(293-startY)*p-49*flight-22*lift-kick*4*p
   const rot=.38*flight*(u<=0?-1:1)
   const target=n===5?.78:n===4?.92:1.07
@@ -1149,7 +1164,7 @@ module.exports=function painter(ctx,art){
     end()
    }
    box(-44,-55,88,114,15,f,dt>=0?yellow:white,dt>=0?3:1.6)
-   if(kick>.05)star(37,-49,12*kick,yellow,4,.37,0,1)
+   if(beat&&kick>.05)star(37,-49,12*kick,yellow,4,.37,0,1)
   }
   card(id,0,0,false)
   if(dt<0&&t>520){
@@ -1233,9 +1248,10 @@ module.exports=function painter(ctx,art){
    txt(b.pts+' × '+b.power,195,510,19,white,'center',900,210,4)
   }
   if(drop)return
+  const cardBeats=fx.beats.filter(x=>x.kind==='card'),cardCount=cardBeats.length
   if(!combo){
-   const scored=hit?b.index+1:b.kind==='base'?0:n
-   const title=bonus?detail[0]:hit?'第 '+scored+' / '+n+' 张':'牌型底分'
+   const scored=hit?cardBeats.indexOf(b)+1:b.kind==='base'?0:cardCount
+   const title=bonus?detail[0]:hit?'第 '+scored+' / '+cardCount+' 张':'牌型底分'
    const catId=bonus?rules.CATS.findIndex(a=>a[0]===title):-1
    const amount=bonus?detail[1]||detail[2]:hit?M.rank(fx.cards[b.index]):m.base
    const gain=(amount>0?'+':'')+amount+(bonus&&detail[2]?' 倍率':' 点')
@@ -1262,10 +1278,10 @@ module.exports=function painter(ctx,art){
    }
    star(195,572,32*p,white)
   }
-  const steps=n+m.details.length
+  const steps=cardCount+m.details.length
   for(let i=0;i<steps;i++){
-   const on=t>=fx.beats[i+1].time
-   box(195+(i-(steps-1)/2)*23-9,605,18,6,3,on?i<n?color[M.suit(fx.cards[i])]:yellow:'#655395')
+   const beat=fx.beats[i+1],on=t>=beat.time
+   box(195+(i-(steps-1)/2)*23-9,605,18,6,3,on?i<cardCount?color[M.suit(fx.cards[beat.index])]:yellow:'#655395')
   }
  }
  function scoreNumber(value,x,y,p,big){

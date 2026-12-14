@@ -327,9 +327,9 @@ module.exports=function painter(ctx,art){
  function help(){
   const y=panel('玩法和牌型',631)
   txt('每场用有限的出牌次数，凑够目标热度。',40,y+71,14,white,'left',600,310)
-  txt('每次选 1–5 张，所有牌的数字都计入点数。',40,y+94,14,white,'left',600,310)
+  txt('每次选 1–5 张，仅命中牌型的牌计入点数。',40,y+94,14,white,'left',600,310)
   box(37,y+116,316,43,10,'#181537')
-  txt('（牌型底分 + 数字之和） × 倍率 = 热度',195,y+137,15,yellow,'center',800,294)
+  txt('（牌型底分 + 命中牌点数） × 倍率 = 热度',195,y+137,15,yellow,'center',800,294)
   txt('牌型',43,y+185,13,lilac,'left');txt('底分 × 倍率',153,y+185,13,lilac)
   txt('怎样凑牌',216,y+185,13,lilac,'left')
   for(let i=0;i<9;i++){
@@ -505,7 +505,7 @@ module.exports=function painter(ctx,art){
    txt(value,346,y+83+36*i,16,f,'right')
   }
   row(0,m.name+'底分',m.base+' 点  ×  '+m.normal+' 倍率',sky)
-  row(1,'所选数字之和','+'+m.sum+' 点',yellow)
+  row(1,'命中牌点数','+'+m.sum+' 点',yellow)
   m.details.forEach(([who,a,b],i)=>row(i+2,who,a?'+'+a+' 点':(b>0?'+':'')+b+' 倍率',b?pink:yellow))
   const yy=y+151+36*m.details.length
   pen([43,yy,348,yy],'#604f8c',1)
@@ -583,9 +583,10 @@ module.exports=function painter(ctx,art){
   const p=ease(ratio),dx=n===5?75:n===4?88:103
   const flight=ratio===1?0:Math.sin(ratio*pi)
   const x=startX+(195+u*dx-startX)*p
-  const dt=t-fx.beats[index+1].time
+  const beat=fx.beats.find(b=>b.kind==='card'&&b.index===index)
+  const dt=beat?t-beat.time:-1
   const wave=t-fx.drop-index*43
-  const lift=dt>=0&&dt<303?Math.sin(pi*dt/303):wave>0&&wave<266?.55*Math.sin(pi*wave/266):0
+  const lift=dt>=0&&dt<303?Math.sin(pi*dt/303):beat&&wave>0&&wave<266?.55*Math.sin(pi*wave/266):0
   const y=startY+(293-startY)*p-49*flight-22*lift-kick*4*p
   const rot=.38*flight*(u<=0?-1:1)
   const target=n===5?.78:n===4?.92:1.07
@@ -607,7 +608,7 @@ module.exports=function painter(ctx,art){
     end()
    }
    box(-44,-55,88,114,15,f,dt>=0?yellow:white,dt>=0?3:1.6)
-   if(kick>.05)star(37,-49,12*kick,yellow,4,.37,0,1)
+   if(beat&&kick>.05)star(37,-49,12*kick,yellow,4,.37,0,1)
   }
   card(id,0,0,false)
   if(dt<0&&t>520){
@@ -691,9 +692,10 @@ module.exports=function painter(ctx,art){
    txt(b.pts+' × '+b.power,195,510,19,white,'center',900,210,4)
   }
   if(drop)return
+  const cardBeats=fx.beats.filter(x=>x.kind==='card'),cardCount=cardBeats.length
   if(!combo){
-   const scored=hit?b.index+1:b.kind==='base'?0:n
-   const title=bonus?detail[0]:hit?'第 '+scored+' / '+n+' 张':'牌型底分'
+   const scored=hit?cardBeats.indexOf(b)+1:b.kind==='base'?0:cardCount
+   const title=bonus?detail[0]:hit?'第 '+scored+' / '+cardCount+' 张':'牌型底分'
    const catId=bonus?rules.CATS.findIndex(a=>a[0]===title):-1
    const amount=bonus?detail[1]||detail[2]:hit?M.rank(fx.cards[b.index]):m.base
    const gain=(amount>0?'+':'')+amount+(bonus&&detail[2]?' 倍率':' 点')
@@ -720,10 +722,10 @@ module.exports=function painter(ctx,art){
    }
    star(195,572,32*p,white)
   }
-  const steps=n+m.details.length
+  const steps=cardCount+m.details.length
   for(let i=0;i<steps;i++){
-   const on=t>=fx.beats[i+1].time
-   box(195+(i-(steps-1)/2)*23-9,605,18,6,3,on?i<n?color[M.suit(fx.cards[i])]:yellow:'#655395')
+   const beat=fx.beats[i+1],on=t>=beat.time
+   box(195+(i-(steps-1)/2)*23-9,605,18,6,3,on?i<cardCount?color[M.suit(fx.cards[beat.index])]:yellow:'#655395')
   }
  }
  function scoreNumber(value,x,y,p,big){
