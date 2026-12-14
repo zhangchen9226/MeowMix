@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#211743">
+<title>喵牌派对 · 天台巡演</title>
+<style>
+*{box-sizing:border-box;user-select:none;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:#191237;color:white;font:600 15px system-ui,sans-serif;overflow:hidden;touch-action:none;overscroll-behavior:none}
+main{position:absolute;inset:0;display:grid;place-items:center;isolation:isolate;background:radial-gradient(ellipse at 50% 58%,#6942a9,transparent 64%),linear-gradient(115deg,#241444,#181333 44%,#321644)}
+main:before{content:'';position:absolute;inset:0;z-index:-1;background:radial-gradient(circle,#67539666 1px,transparent 1.5px) center/8px 8px;mask-image:linear-gradient(to bottom,black,transparent 47%,black)}
+.disc{position:absolute;z-index:-1;width:min(61vh,49vw);aspect-ratio:1;border-radius:100%;box-shadow:0 5px 4px #0005,0 0 2px 2px #382455,0 0 0 9px #44386870;transform:rotate(-21deg);
+background:radial-gradient(closest-side, #130e29 0 4%,#f3bb494d 4% 5%,#bf3c83a8 5% 29%,#090a22 29% 32%,transparent 32%),
+conic-gradient(from 30deg,transparent 16%,#9782fe22 24%,transparent 32%,transparent 64%,#ad95fa22 72%,transparent 80%),
+repeating-radial-gradient(closest-side,#291943 0 1px,#160e2c 2px 5px)}
+.a{left:calc(50% - min(72vh,63vw));top:5%}.b{right:calc(50% - min(72vh,63vw));bottom:4%;filter:hue-rotate(-58deg);transform:rotate(25deg)}
+canvas{display:block;width:min(100vw,51.4vh);height:min(100vh,204vw);height:min(100dvh,204vw);outline:0;box-shadow:0 10px 90px #06031ec9,0 0 0 1px #ae92e966;background:#25184c;cursor:pointer;touch-action:none}
+#start{position:absolute;top:47%;left:50%;transform:translate(-50%,-50%);color:#ffe33e;letter-spacing:.08em;white-space:nowrap}
+@media (max-aspect-ratio: 7/10){canvas{width:100vw;height:100vh;height:100dvh}.disc{display:none}}
+@media (min-aspect-ratio: 7/10) and (min-height:760px){canvas{height:96vh;width:49.26vh;border-radius:22px}}
+@media (max-width:710px), (max-aspect-ratio: 76/100){
+ main.embedded{padding-bottom:54px}
+ main.embedded canvas{width:min(100vw,calc(59dvh - 32px));height:min(calc(100dvh - 54px),207vw);border-radius:0 0 14px 14px}
+}
+#safe{position:absolute;pointer-events:none;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+</style>
+</head>
+<body>
+<main>
+<div class="disc a"></div><div class="disc b"></div>
+<canvas aria-label="喵牌派对。首页按回车开始或继续巡演，T 练习。数字键一到八选牌，回车出牌，X 换牌，H 提示，退格撤选，Esc 返回或暂停。招募时按一至三选择助演，R 换一批候选，X 购买下场换牌，回车确认。首页左右方向键切换安可难度。" tabindex="0"></canvas>
+<div id="safe"></div><div id="start">正在搭建舞台…</div>
+</main>
+<script>
+'use strict'
+const bank=/*ASSETS*/{},registry={}
+function link(id,build){
+ const box={exports:{}}
+ build(box,name=>registry[name])
+ registry[id]=box.exports
+}
+/*CODE*/
+const canvas=document.querySelector('canvas'),statusEl=document.querySelector('#start')
+const decoded={},live=new Set()
+let run,ac
+let checkpoint=null,progress=null,writeQueue=Promise.resolve(),saveFailed=false
+async function connect(){
+ if(!window.claude||!window.claude.use)return
+ document.querySelector('main').classList.add('embedded')
+ try{
+  const [db,user]=await Promise.all([window.claude.use('db'),window.claude.use('user')])
+  if(!db||!user)return
+  const id=await user.id()
+  const path=id?'data/users/'+id+'/game':await user.isOwner()?'saves/local':null
+  if(!path)return
+  const ref=db.doc(path)
+  const snapshot=await ref.get()
+  // A document snapshot is immutable. Give the running game its own mutable copy.
+  progress=snapshot.exists?JSON.parse(JSON.stringify(snapshot.data())):null
+  checkpoint=ref
+ }catch(e){console.warn('存档连接失败')}
+}
+function unlock(){
+ try{
+  if(!ac)ac=new (window.AudioContext||window.webkitAudioContext)()
+  if(ac.state==='suspended')ac.resume().catch(()=>{})
+ }catch(_){}
+}
+const host={
+ size(){
+  const r=canvas.getBoundingClientRect(),s=getComputedStyle(document.getElementById('safe'))
+  return {w:r.width,h:r.height,dpr:window.devicePixelRatio||1,
+   top:Math.max(0,parseFloat(s.paddingTop)-r.top),bottom:Math.max(0,parseFloat(s.paddingBottom)-(innerHeight-r.bottom))}
+ },
+ read:key=>checkpoint?progress:JSON.parse(localStorage.getItem(key)||'null'),
+ write(key,value){
+  const json=JSON.stringify(value)
+  if(!checkpoint){localStorage.setItem(key,json);return}
+  const next=JSON.parse(json)
+  writeQueue=writeQueue.then(()=>checkpoint.set(next)).then(()=>{saveFailed=false},()=>{saveFailed=true})
+  if(saveFailed)throw Error('存档连接中断')
+ },
+ frame:fn=>requestAnimationFrame(fn),cancel:id=>cancelAnimationFrame(id),
+ play(name){
+  if(!ac)return
+  try{
+   if(!decoded[name]){
+    // Our WAVs have a 44-byte canonical header, 16-bit little-endian samples and one channel.
+    // Copy on first play so an immediate keydown never races decodeAudioData.
+    const bytes=atob(bank[name+'.wav'].split(',')[1])
+    const n=(bytes.length-44)/2,buf=ac.createBuffer(1,n,24000),out=buf.getChannelData(0)
+    for(let i=0,k=44;i<n;i++,k+=2){
+     const sample=bytes.charCodeAt(k)|(bytes.charCodeAt(k+1)<<8)
+     out[i]=(sample>=32768?sample-65536:sample)/32768
+    }
+    decoded[name]=buf
+   }
+   const source=ac.createBufferSource()
+   source.buffer=decoded[name];source.connect(ac.destination);source.onended=()=>live.delete(source)
+   source.start();live.add(source)
+  }catch(_){}
+ },
+ stop(){for(const s of live)try{s.stop()}catch(_){};live.clear()},
+ buzz(){try{if(navigator.vibrate)navigator.vibrate(16)}catch(_){}}
+}
+function load(name){
+ const img=new Image()
+ return new Promise((resolve,reject)=>{img.onload=()=>resolve(img);img.onerror=reject;img.src=bank[name+'.jpg']})
+}
+function pointer(method,e){
+ if(!run||!e.isPrimary)return
+ const r=canvas.getBoundingClientRect()
+ run[method](e.clientX-r.left,e.clientY-r.top,e.pointerId)
+}
+canvas.addEventListener('pointerdown',e=>{
+ if(e.button!==0)return
+ unlock();try{canvas.setPointerCapture(e.pointerId)}catch(_){}pointer('start',e)
+})
+canvas.addEventListener('pointermove',e=>pointer('move',e))
+canvas.addEventListener('pointerup',e=>pointer('release',e))
+canvas.addEventListener('pointercancel',()=>run&&run.cancel())
+addEventListener('keydown',e=>{
+ if(!run||e.metaKey||e.ctrlKey||e.altKey)return
+ const key=e.key.length===1?e.key.toLowerCase():e.key
+ if(['1','2','3','4','5','6','7','8','t','h','x','r','Escape','Backspace',' ','Enter','ArrowLeft','ArrowRight'].includes(key)){
+  e.preventDefault();if(!e.repeat){unlock();run.keydown(key)}
+ }
+})
+addEventListener('resize',()=>{if(run){run.cancel();run.resize()}})
+document.addEventListener('visibilitychange',()=>{if(run){if(document.hidden)run.hide();else run.show()}})
+Promise.all([load('roof'),load('cats'),load('encore'),load('cover'),connect()]).then(([roof,cats,encore,cover])=>{
+ run=registry['./player.js'](host,canvas,{roof,cats,encore,cover})
+ statusEl.remove()
+}).catch(err=>{console.error(err);statusEl.textContent='舞台载入失败，请刷新重试'})
+</script>
+</body>
+</html>
